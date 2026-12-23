@@ -67,7 +67,7 @@ Dialog {
                     highlightResizeDuration: 0
 
                     delegate: Item {
-                        width: parent.width
+                        width: apps.width
                         height: units.iconSizes.small + 2 * units.smallSpacing
 
                         property bool isHovered: false

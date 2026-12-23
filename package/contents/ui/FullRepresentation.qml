@@ -24,6 +24,7 @@ import org.kde.plasma.private.quicklaunch 1.0
 Item {
     property real mediumSpacing: 1.5 * units.smallSpacing
     property real itemHeight: Math.max(units.iconSizes.smallMedium, theme.defaultFont.pixelSize)
+    property var customDesktopCache: ({})
 
     Layout.minimumWidth: widgetWidth
     Layout.maximumWidth: widgetWidth
@@ -39,6 +40,45 @@ Item {
         }
     }
     
+    function getAppInfo(entry) {
+        if (entry.indexOf("/") === 0) {
+            if (customDesktopCache[entry]) {
+                return customDesktopCache[entry];
+            }
+            var info = {
+                entryPath: entry,
+                name: entry.split("/").pop().replace(/\.desktop$/, ""),
+                iconName: "application-x-executable"
+            };
+            var xhr = new XMLHttpRequest();
+            xhr.open("GET", "file://" + entry, false);
+            xhr.send();
+            if (xhr.status === 200 || xhr.status === 0) {
+                var lines = xhr.responseText.split("\n");
+                var inDesktopEntry = false;
+                for (var i = 0; i < lines.length; i++) {
+                    var line = lines[i].trim();
+                    if (line === "[Desktop Entry]") {
+                        inDesktopEntry = true;
+                        continue;
+                    } else if (line.indexOf("[") === 0) {
+                        inDesktopEntry = false;
+                    }
+                    if (inDesktopEntry) {
+                        if (line.indexOf("Name=") === 0) {
+                            info.name = line.substring(5).trim();
+                        } else if (line.indexOf("Icon=") === 0) {
+                            info.iconName = line.substring(5).trim();
+                        }
+                    }
+                }
+            }
+            customDesktopCache[entry] = info;
+            return info;
+        }
+        return appsSource.data[entry] || { entryPath: "", name: entry, iconName: "application-x-executable" };
+    }
+
     PlasmaCore.DataSource {
         id: appsSource
         engine: 'apps'
@@ -79,6 +119,8 @@ Item {
 
                 property bool isHovered: false
 
+                property var appInfo: getAppInfo(modelData)
+
                 MouseArea {
                     anchors.fill: parent
                     hoverEnabled: true
@@ -106,13 +148,13 @@ Item {
 
                             PlasmaCore.IconItem {
                                 anchors.fill: parent
-                                source: appsSource.data[modelData].iconName
+                                source: appInfo.iconName
                                 active: isHovered
                             }
                         }
 
                         PlasmaComponents.Label {
-                            text: appsSource.data[modelData].name
+                            text: appInfo.name
                             width: parent.width - units.iconSizes.smallMedium - mediumSpacing
                             height: parent.height
                             elide: Text.ElideRight
@@ -132,7 +174,10 @@ Item {
     function run() {
         plasmoid.expanded = false
 
-        const entry = listView.model[listView.currentIndex];
-        kRun.openUrl("file:" + appsSource.data[entry].entryPath)
+            const entry = listView.model[listView.currentIndex];
+        const info = getAppInfo(entry);
+        if (info.entryPath !== "") {
+            kRun.openUrl("file://" + info.entryPath)
+        }
     }
 }

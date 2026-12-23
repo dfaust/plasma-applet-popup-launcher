@@ -12,7 +12,7 @@
  * GNU General Public License for more details.
  *
  * You should have received a copy of the GNU General Public License
- * along with this program.  If not, see <http: //www.gnu.org/licenses/>.
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 import QtQuick 2.2
 import QtQuick.Controls 1.3
@@ -26,6 +26,7 @@ Item {
     property alias cfg_icon: icon.text
     property var cfg_apps: []
     property alias cfg_widgetWidth: widgetWidth.value
+    property var customDesktopCache: ({})
 
     PlasmaCore.DataSource {
         id: appsSource
@@ -33,6 +34,44 @@ Item {
         connectedSources: sources
     }
     
+    function getAppInfo(entry) {
+        if (entry && entry.indexOf("/") === 0) {
+            if (customDesktopCache[entry]) {
+                return customDesktopCache[entry];
+            }
+            var info = {
+                name: entry.split("/").pop().replace(/\.desktop$/, ""),
+                iconName: "application-x-executable"
+            };
+            var xhr = new XMLHttpRequest();
+            xhr.open("GET", "file://" + entry, false);
+            xhr.send();
+            if (xhr.status === 200 || xhr.status === 0) {
+                var lines = xhr.responseText.split("\n");
+                var inDesktopEntry = false;
+                for (var i = 0; i < lines.length; i++) {
+                    var line = lines[i].trim();
+                    if (line === "[Desktop Entry]") {
+                        inDesktopEntry = true;
+                        continue;
+                    } else if (line.indexOf("[") === 0) {
+                        inDesktopEntry = false;
+                    }
+                    if (inDesktopEntry) {
+                        if (line.indexOf("Name=") === 0) {
+                            info.name = line.substring(5).trim();
+                        } else if (line.indexOf("Icon=") === 0) {
+                            info.iconName = line.substring(5).trim();
+                        }
+                    }
+                }
+            }
+            customDesktopCache[entry] = info;
+            return info;
+        }
+        return appsSource.data[entry] || { name: entry || "", iconName: "application-x-executable" };
+    }
+
     ColumnLayout {
         anchors.fill: parent
 
@@ -86,12 +125,26 @@ Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
 
-            Button {
-                id: addAppButton
-                //text: i18n('Add')
-                //height: 30
-                iconName: "list-add"
-                onClicked: appSelector.open()
+            RowLayout {
+                id: buttonsRow
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+
+                Button {
+                    id: addCustomButton
+                    Layout.fillWidth: true
+                    text: i18n("Add .desktop file")
+                    iconName: "document-open"
+                    onClicked: customDesktopDialog.open()
+                }
+                Button {
+                    id: addAppButton
+                    Layout.fillWidth: true
+                    text: i18n("Add application")
+                    iconName: "list-add"
+                    onClicked: appSelector.open()
+                }
             }
 
             Rectangle {
@@ -99,7 +152,7 @@ Item {
                 anchors.right: parent.right
 
                 anchors.bottom: parent.bottom
-                anchors.top: addAppButton.bottom
+                anchors.top: buttonsRow.bottom
                 anchors.topMargin: 10
 
                 border {
@@ -126,6 +179,7 @@ Item {
                             property bool isUpHovered: false
                             property bool isDownHovered: false
                             property bool isRemoveHovered: false
+                            property var appInfo: getAppInfo(modelData)
 
                             MouseArea {
                                 id: container
@@ -150,13 +204,13 @@ Item {
 
                                         PlasmaCore.IconItem {
                                             anchors.fill: parent
-                                            source: appsSource.data[modelData].iconName
+                                            source: appInfo.iconName
                                             active: isHovered
                                         }
                                     }
 
                                     Label {
-                                        text: appsSource.data[modelData].name
+                                        text: appsSource.data[modelData] ? appsSource.data[modelData].name : appInfo.name
                                         height: parent.height
                                         verticalAlignment: Text.AlignVCenter
                                     }
@@ -300,6 +354,19 @@ Item {
         }
     }
     
+    FileDialog {
+        id: customDesktopDialog
+        title: 'Please choose a .desktop file'
+        nameFilters: ['Desktop entries (*.desktop)', 'All files (*)']
+        onAccepted: {
+            var filePath = customDesktopDialog.fileUrl.toString().replace(/^file:\/\//, "")
+            var m = apps.model
+            m.push(filePath)
+            cfg_apps = m
+            apps.model = m
+        }
+    }
+
     AppSelector {
         id: appSelector
         onAccepted: {
